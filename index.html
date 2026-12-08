@@ -84,6 +84,17 @@
   .empty-list { color: var(--dim); font-size: 14px; padding: 4px 0 2px; }
   summary { font-weight: 600; padding: 2px 0; }
 
+  #recent { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+  .rc { min-width: 0; }
+  .rc .thumb { position: relative; aspect-ratio: 3 / 4; background: #000; border-radius: 8px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 13px; }
+  .rc .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .rc.on .thumb { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .rc .rm { position: absolute; top: 3px; right: 3px; min-height: 0; width: 24px; height: 24px; padding: 0;
+    border-radius: 12px; background: rgba(0,0,0,.6); font-size: 14px; }
+  .rc-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .rc-sub { font-size: 12px; color: var(--dim); }
+
   #chips { display: none; gap: 4px; overflow-x: auto; padding: 3px 8px; }
   #chips button { flex: none; min-height: 32px; }
   #chips button.on { background: var(--accent); }
@@ -182,6 +193,12 @@
   </details>
 </section>
 
+<section>
+  <div class="head"><span class="label" style="white-space:nowrap">最近播放</span><span class="val"></span>
+    <button id="btnCover" class="small">当前画面做封面</button></div>
+  <div id="recent"></div>
+</section>
+
 <input type="file" id="file" accept="video/*" hidden>
 <div id="toast"></div>
 
@@ -213,6 +230,76 @@
   }
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // ---------- 视频文件存在手机本地（IndexedDB），最近 6 个可以直接切换 ----------
+  const MAX_RECENT = 6;
+  const idb = (() => {
+    let conn;
+    const open = () => conn || (conn = new Promise((res, rej) => {
+      const r = indexedDB.open('danceab', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('videos');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+    const run = async (mode, fn) => {
+      const d = await open();
+      return new Promise((res, rej) => {
+        const t = d.transaction('videos', mode), req = fn(t.objectStore('videos'));
+        t.oncomplete = () => res(req.result);
+        t.onerror = t.onabort = () => rej(t.error);
+      });
+    };
+    return {
+      put: (k, val) => run('readwrite', st => st.put(val, k)),
+      get: k => run('readonly', st => st.get(k)),
+      del: k => run('readwrite', st => st.delete(k)),
+    };
+  })();
+
+  // 从视频截一帧做封面；画面几乎全黑（没解码出来）就当失败
+  function grab(el) {
+    try {
+      if (!el.videoWidth) return null;
+      const w = 240, h = Math.round(w * el.videoHeight / el.videoWidth);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.drawImage(el, 0, 0, w, h);
+      const px = g.getImageData(0, 0, w, h).data;
+      let sum = 0; for (let i = 0; i < px.length; i += 400) sum += px[i] + px[i + 1] + px[i + 2];
+      if (sum / (px.length / 400) < 15) return null;
+      return c.toDataURL('image/jpeg', 0.7);
+    } catch (e) { return null; }
+  }
+  function makeThumb(src, d) {
+    return new Promise(res => {
+      const tv = document.createElement('video');
+      let done = false;
+      const finish = x => { if (done) return; done = true; tv.removeAttribute('src'); tv.load(); res(x); };
+      tv.muted = true; tv.playsInline = true; tv.preload = 'auto';
+      tv.onloadedmetadata = () => { tv.currentTime = Math.min(d * 0.3, Math.max(0, d - 0.2)); };
+      tv.onseeked = () => setTimeout(() => finish(grab(tv)), 150);
+      tv.onerror = () => finish(null);
+      setTimeout(() => finish(null), 8000);
+      tv.src = src;
+    });
+  }
+  function setThumb(rec, t) {
+    if (!t) return false;
+    rec.thumb = t; saveDB(); renderRecent(); return true;
+  }
+  async function cacheVideo(rec, blob) {
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+      await idb.put(rec.id, blob);
+      rec.cached = true;
+      for (const r of db.filter(x => x.cached).slice(MAX_RECENT)) {
+        r.cached = false; idb.del(r.id).catch(() => {});
+      }
+    } catch (e) {
+      rec.cached = false;
+      toast('手机空间不够，这个视频没能存进“最近播放”');
+    }
+    saveDB(); renderRecent();
+  }
+
   // 拖动时连续跳转，等上一次跳完再跳下一次，避免卡顿
   let seekTarget = null;
   function seek(t) {
@@ -241,21 +328,25 @@
 
   // ---------- 打开视频 ----------
   $('pick').onclick = () => $('file').click();
+  function openVideo(blob, meta) {
+    saveLast();
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(blob);
+    pendingFile = Object.assign({ blob }, meta);
+    v.src = url; v.load();
+  }
   $('file').onchange = e => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    saveLast();
-    if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(f);
-    pendingFile = f;
-    v.src = url; v.load();
+    openVideo(f, { name: f.name, size: f.size });
   };
   v.addEventListener('loadedmetadata', () => {
     if (!pendingFile) return;
     const f = pendingFile, d = dur();
     pendingFile = null;
     // 先按文件名+大小找，找不到再按时长找（相册导出的文件名有时会变）
-    let rec = db.find(r => r.name === f.name && r.size === f.size)
+    let rec = (f.id != null && db.find(r => r.id === f.id))
+           || db.find(r => r.name === f.name && r.size === f.size)
            || db.find(r => Math.abs(r.duration - d) < 0.15);
     const found = !!rec;
     if (!rec) rec = { id: Date.now(), name: f.name, size: f.size, duration: d, segs: [], last: {} };
@@ -272,6 +363,8 @@
     $('title').textContent = f.name;
     renderAll();
     if (found) toast('已恢复上次的进度');
+    if (!f.fromCache) cacheVideo(rec, f.blob);
+    if (!rec.thumb) makeThumb(url, d).then(t => { if (!rec.thumb) setThumb(rec, t); });
   });
 
   // ---------- 播放 / 循环 ----------
@@ -285,6 +378,10 @@
   $('btnPlay').onclick = togglePlay;
   v.onclick = togglePlay;
   v.addEventListener('play', () => { $('btnPlay').textContent = '❚❚'; applyRate(); });
+  v.addEventListener('playing', () => {
+    const rec = S.rec;
+    if (rec && !rec.thumb) setTimeout(() => { if (!rec.thumb) setThumb(rec, grab(v)); }, 500);
+  });
   v.addEventListener('pause', () => { $('btnPlay').textContent = '▶'; saveLast(); });
   v.addEventListener('ended', () => {
     if (S.loop) { v.currentTime = getA(); v.play(); }
@@ -480,8 +577,54 @@
     const r = db[Number(b.dataset.i)];
     if (!confirm('删除“' + r.name + '”的记录（片段也会删除）？')) return;
     db.splice(db.indexOf(r), 1);
+    idb.del(r.id).catch(() => {});
     if (r === S.rec) S.rec = null;
-    saveDB(); renderHist();
+    saveDB(); renderHist(); renderRecent();
+  };
+
+  // ---------- 最近播放 ----------
+  const fmtShort = t => { t = Math.round(t || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  function renderRecent() {
+    const list = db.filter(r => r.cached).slice(0, MAX_RECENT), el = $('recent');
+    if (!list.length) {
+      el.style.display = 'block';
+      el.innerHTML = '<div class="empty-list">从相册选过的视频会存在这里（最多 6 个），点封面就能切换。</div>';
+      return;
+    }
+    el.style.display = '';
+    el.innerHTML = list.map(r => `
+      <div class="rc ${r === S.rec ? 'on' : ''}" data-id="${r.id}">
+        <div class="thumb">${r.thumb ? `<img src="${r.thumb}" alt="">` : '<span>无封面</span>'}
+          <button class="rm" data-rm="${r.id}" aria-label="移出最近播放">×</button></div>
+        <div class="rc-name">${esc(r.name)}</div>
+        <div class="rc-sub">${fmtShort(r.duration)} · ${r.segs.length} 段</div>
+      </div>`).join('');
+  }
+  $('recent').onclick = async e => {
+    const rm = e.target.closest('[data-rm]');
+    if (rm) {
+      const r = db.find(x => String(x.id) === rm.dataset.rm);
+      if (r && confirm('把“' + r.name + '”移出最近播放？（片段记录还会保留）')) {
+        r.cached = false; idb.del(r.id).catch(() => {}); saveDB(); renderRecent();
+      }
+      return;
+    }
+    const c = e.target.closest('.rc'); if (!c) return;
+    const r = db.find(x => String(x.id) === c.dataset.id);
+    if (!r || r === S.rec) return;
+    let blob = null;
+    try { blob = await idb.get(r.id); } catch (err) {}
+    if (!blob) {
+      r.cached = false; saveDB(); renderRecent();
+      toast('这个视频的本地存档没了，请从相册重新选择');
+      return;
+    }
+    openVideo(blob, { id: r.id, name: r.name, size: r.size, fromCache: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  $('btnCover').onclick = () => {
+    if (!S.rec || !dur()) { toast('先选择视频'); return; }
+    toast(setThumb(S.rec, grab(v)) ? '封面已更新' : '没截到画面，先播放一下再试');
   };
 
   // ---------- 专注模式 ----------
@@ -510,6 +653,7 @@
     $('dur').textContent = fmt(dur() || null);
     renderSegs();
     renderHist();
+    renderRecent();
   }
   setRate(1);
   renderAll();
