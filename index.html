@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="舞蹈AB">
+<meta name="theme-color" content="#111">
+<title>舞蹈 AB 循环</title>
+<style>
+  :root {
+    --bg: #111; --panel: #1c1c1e; --line: #2c2c2e; --text: #f2f2f7; --dim: #8e8e93;
+    --a: #34c759; --b: #ff9f0a; --ab: rgba(255,255,255,.18); --accent: #0a84ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 16px); }
+  button { font: inherit; color: var(--text); background: var(--line); border: 0;
+    border-radius: 12px; padding: 0 14px; min-height: 48px; touch-action: manipulation; }
+  button:active { opacity: .6; }
+  button.small { min-height: 36px; padding: 0 10px; font-size: 14px; border-radius: 10px; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pick { background: var(--accent); }
+
+  #stage { position: relative; background: #000; }
+  video { display: block; width: 100%; height: 42vh; object-fit: contain; background: #000; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--dim); text-align: center; padding: 20px; }
+
+  #timeline { position: relative; height: 44px; margin: 6px 16px 0; touch-action: none; }
+  #timeline .track { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--line); }
+  #tl-ab { position: absolute; top: 12px; height: 20px; background: var(--ab); border-radius: 4px; }
+  #tl-played { position: absolute; left: 0; top: 19px; height: 6px; border-radius: 3px; background: #636366; }
+  .mark { position: absolute; top: 6px; width: 3px; height: 32px; margin-left: -1.5px; border-radius: 2px; }
+  #tl-a { background: var(--a); } #tl-b { background: var(--b); }
+  #tl-head { position: absolute; top: 13px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; }
+
+  .row { display: flex; gap: 8px; padding: 6px 12px; align-items: center; }
+  .row > button { flex: 1; }
+  .time { justify-content: space-between; color: var(--dim); font-variant-numeric: tabular-nums; font-size: 14px; padding: 0 16px; }
+  #btnA { background: #1e3a25; color: var(--a); font-weight: 600; }
+  #btnB { background: #3d2a0c; color: var(--b); font-weight: 600; }
+  #btnPlay { flex: 1.3; font-size: 24px; background: #3a3a3c; }
+  #btnLoop.on { background: #0a3d6e; }
+
+  section { background: var(--panel); margin: 10px 12px 0; border-radius: 14px; padding: 10px 12px; }
+  .head { display: flex; align-items: center; gap: 8px; }
+  .head .label { font-weight: 600; min-width: 20px; }
+  .head .val { flex: 1; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--dim); font-size: 13px; margin: 4px 0 0; }
+
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: transparent; margin: 0; touch-action: none; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -12px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .tune input[type=range]::-webkit-slider-runnable-track {
+    background: linear-gradient(90deg, transparent calc(50% - 1px), #8e8e93 calc(50% - 1px), #8e8e93 calc(50% + 1px), transparent calc(50% + 1px)), var(--line);
+  }
+  #aSlider::-webkit-slider-thumb { background: var(--a); }
+  #bSlider::-webkit-slider-thumb { background: var(--b); }
+  .scale { display: flex; justify-content: space-between; color: var(--dim); font-size: 12px; margin-top: -6px; }
+
+  .presets { display: flex; gap: 6px; }
+  .presets button { flex: 1; }
+  .presets button.on { background: var(--accent); }
+
+  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+  li .info { flex: 1; min-width: 0; padding: 6px 4px; border-radius: 8px; }
+  li .info b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li .info span { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  li.active .info { background: #0a3d6e; }
+  .empty-list { color: var(--dim); font-size: 14px; padding: 8px 0 2px; }
+  summary { font-weight: 600; padding: 4px 0; }
+
+  #chips { display: none; gap: 6px; overflow-x: auto; padding: 6px 12px; }
+  #chips button { flex: none; min-height: 40px; }
+  #chips button.on { background: var(--accent); }
+
+  body.focus video { height: 68vh; }
+  body.focus section, body.focus .time { display: none; }
+  body.focus #chips { display: flex; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 30px); transform: translateX(-50%);
+    background: rgba(60,60,60,.95); padding: 10px 16px; border-radius: 20px; font-size: 14px;
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">舞蹈 AB 循环</h1>
+  <button id="btnFocus" class="small">专注</button>
+  <button id="pick" class="small">选择视频</button>
+</header>
+
+<div id="stage">
+  <video id="v" playsinline webkit-playsinline preload="auto"></video>
+  <div id="empty">点右上角“选择视频”，从相册打开舞蹈视频</div>
+</div>
+
+<div id="timeline">
+  <div class="track"></div>
+  <div id="tl-ab"></div>
+  <div id="tl-played"></div>
+  <div id="tl-a" class="mark"></div>
+  <div id="tl-b" class="mark"></div>
+  <div id="tl-head"></div>
+</div>
+<div class="row time"><span id="cur">0:00.00</span><span id="dur">--</span></div>
+
+<div class="row">
+  <button id="btnA">设 A</button>
+  <button id="btnPlay">▶</button>
+  <button id="btnB">设 B</button>
+</div>
+<div class="row">
+  <button id="btnLoop" class="on small">循环：开</button>
+  <button id="btnToA" class="small">回到 A</button>
+  <button id="btnClear" class="small">清除 AB</button>
+</div>
+<div id="chips"></div>
+
+<section class="tune">
+  <div class="head">
+    <span class="label" style="color:var(--a)">A</span><span class="val" id="aVal">--</span>
+    <button class="small step" data-w="a" data-d="-0.1">−0.1s</button>
+    <button class="small step" data-w="a" data-d="0.1">+0.1s</button>
+  </div>
+  <input type="range" id="aSlider" min="-3" max="3" step="0.02" value="0">
+  <div class="scale"><span>−3 秒</span><span>0</span><span>+3 秒</span></div>
+
+  <div class="head" style="margin-top:10px">
+    <span class="label" style="color:var(--b)">B</span><span class="val" id="bVal">--</span>
+    <button class="small step" data-w="b" data-d="-0.1">−0.1s</button>
+    <button class="small step" data-w="b" data-d="0.1">+0.1s</button>
+  </div>
+  <input type="range" id="bSlider" min="-3" max="3" step="0.02" value="0">
+  <div class="scale"><span>−3 秒</span><span>0</span><span>+3 秒</span></div>
+  <p class="hint">拖动时画面停在 A 点（或 B 点）上，方便对准动作。松手后滑块回到中间，还要再挪就接着拖。</p>
+</section>
+
+<section>
+  <div class="head"><span class="label">速度</span><span class="val" id="rateVal">1.00×</span></div>
+  <input type="range" id="rate" min="0.2" max="1.5" step="0.05" value="1">
+  <div class="scale"><span>0.2×</span><span>1.5×</span></div>
+  <div class="presets" style="margin-top:6px">
+    <button class="small" data-r="0.2">0.2</button>
+    <button class="small" data-r="0.3">0.3</button>
+    <button class="small" data-r="0.5">0.5</button>
+    <button class="small" data-r="0.75">0.75</button>
+    <button class="small" data-r="1">1.0</button>
+  </div>
+</section>
+
+<section>
+  <div class="head"><span class="label">片段</span><span class="val"></span>
+    <button id="btnSave" class="small">＋ 保存当前 AB</button></div>
+  <ul id="segList"></ul>
+</section>
+
+<section>
+  <details>
+    <summary>历史记录</summary>
+    <p class="hint">再次从相册选择同一个视频，会自动恢复播放位置、AB 点、速度和片段。</p>
+    <ul id="histList"></ul>
+  </details>
+</section>
+
+<input type="file" id="file" accept="video/*" hidden>
+<div id="toast"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const v = $('v');
+  const KEY = 'danceab.v1';
+  const S = { a: null, b: null, loop: true, rate: 1, rec: null, drag: null, wasPlaying: false, anchor: 0 };
+  let db = loadDB();
+  let url = null, pendingFile = null;
+
+  // ---------- 工具 ----------
+  function loadDB() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+  function saveDB() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
+  function fmt(t) {
+    if (t == null || isNaN(t)) return '--';
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2);
+  }
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const dur = () => (v.duration && isFinite(v.duration)) ? v.duration : 0;
+  const getA = () => S.a ?? 0;
+  const getB = () => S.b ?? dur();
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // 拖动时连续跳转，等上一次跳完再跳下一次，避免卡顿
+  let seekTarget = null;
+  function seek(t) {
+    if (v.seeking) { seekTarget = t; return; }
+    seekTarget = null; v.currentTime = t;
+  }
+  v.addEventListener('seeked', () => {
+    if (seekTarget != null) { const t = seekTarget; seekTarget = null; v.currentTime = t; }
+    applyRate();
+  });
+
+  // ---------- 记录 ----------
+  function saveLast() {
+    if (!S.rec) return;
+    S.rec.last = { t: v.currentTime, a: S.a, b: S.b, rate: S.rate };
+    S.rec.updated = Date.now();
+    saveDB();
+  }
+  let lastAuto = 0;
+  v.addEventListener('timeupdate', () => {
+    const now = Date.now();
+    if (now - lastAuto > 3000) { lastAuto = now; saveLast(); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveLast(); });
+  window.addEventListener('pagehide', saveLast);
+
+  // ---------- 打开视频 ----------
+  $('pick').onclick = () => $('file').click();
+  $('file').onchange = e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    saveLast();
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(f);
+    pendingFile = f;
+    v.src = url; v.load();
+  };
+  v.addEventListener('loadedmetadata', () => {
+    if (!pendingFile) return;
+    const f = pendingFile, d = dur();
+    pendingFile = null;
+    // 先按文件名+大小找，找不到再按时长找（相册导出的文件名有时会变）
+    let rec = db.find(r => r.name === f.name && r.size === f.size)
+           || db.find(r => Math.abs(r.duration - d) < 0.15);
+    const found = !!rec;
+    if (!rec) rec = { id: Date.now(), name: f.name, size: f.size, duration: d, segs: [], last: {} };
+    else db.splice(db.indexOf(rec), 1);
+    Object.assign(rec, { name: f.name, size: f.size, duration: d, updated: Date.now() });
+    db.unshift(rec);
+    S.rec = rec;
+    const L = rec.last || {};
+    S.a = L.a ?? null; S.b = L.b ?? null;
+    setRate(L.rate || 1);
+    if (L.t) v.currentTime = Math.min(L.t, d - 0.1);
+    saveDB();
+    $('empty').hidden = true;
+    $('title').textContent = f.name;
+    renderAll();
+    if (found) toast('已恢复上次的进度');
+  });
+
+  // ---------- 播放 / 循环 ----------
+  function togglePlay() {
+    if (!dur()) { $('file').click(); return; }
+    if (v.paused) {
+      if (S.loop && (v.currentTime >= getB() - 0.05)) v.currentTime = getA();
+      v.play();
+    } else v.pause();
+  }
+  $('btnPlay').onclick = togglePlay;
+  v.onclick = togglePlay;
+  v.addEventListener('play', () => { $('btnPlay').textContent = '❚❚'; applyRate(); });
+  v.addEventListener('pause', () => { $('btnPlay').textContent = '▶'; saveLast(); });
+  v.addEventListener('ended', () => {
+    if (S.loop) { v.currentTime = getA(); v.play(); }
+  });
+
+  function tick() {
+    if (S.loop && !S.drag && !v.paused && dur()) {
+      if (v.currentTime >= getB() - 0.02) v.currentTime = getA();
+    }
+    drawTimeline();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  $('btnLoop').onclick = () => {
+    S.loop = !S.loop;
+    $('btnLoop').classList.toggle('on', S.loop);
+    $('btnLoop').textContent = '循环：' + (S.loop ? '开' : '关');
+  };
+  $('btnToA').onclick = () => { if (dur()) v.currentTime = getA(); };
+  $('btnClear').onclick = () => { S.a = S.b = null; saveLast(); renderAll(); toast('已清除 AB'); };
+
+  // ---------- 设 A / B ----------
+  $('btnA').onclick = () => {
+    if (!dur()) return;
+    const t = v.currentTime;
+    if (S.b != null && t >= S.b - 0.1) { S.b = null; toast('A 在 B 后面，已清除 B'); }
+    S.a = t; saveLast(); renderAll();
+  };
+  $('btnB').onclick = () => {
+    if (!dur()) return;
+    const t = v.currentTime;
+    if (t <= getA() + 0.1) { toast('B 要在 A 后面'); return; }
+    S.b = t; saveLast(); renderAll();
+    if (S.loop && !v.paused) v.currentTime = getA();
+  };
+
+  // ---------- A / B 微调滑杆 ----------
+  function limits(w) {
+    return w === 'a' ? [0, getB() - 0.1] : [getA() + 0.1, dur()];
+  }
+  function bindTune(w) {
+    const sl = $(w + 'Slider');
+    sl.addEventListener('input', () => {
+      if (!dur()) { sl.value = 0; return; }
+      if (S.drag !== w) {           // 开始拖动
+        S.drag = w;
+        S.wasPlaying = !v.paused;
+        v.pause();
+        S.anchor = w === 'a' ? getA() : getB();
+      }
+      const [lo, hi] = limits(w);
+      S[w] = clamp(S.anchor + Number(sl.value), lo, hi);
+      seek(S[w]);
+      renderPoints();
+    });
+    sl.addEventListener('change', () => {   // 松手
+      sl.value = 0;
+      if (S.drag !== w) return;
+      S.drag = null;
+      saveLast(); renderAll();
+      if (S.wasPlaying) {
+        // 调 A：从 A 开始播；调 B：从 B 前 2 秒开始播，方便听结尾对不对
+        v.currentTime = w === 'a' ? getA() : Math.max(getA(), getB() - 2);
+        v.play();
+      }
+    });
+  }
+  bindTune('a'); bindTune('b');
+
+  document.querySelectorAll('.step').forEach(btn => btn.onclick = () => {
+    if (!dur()) return;
+    const w = btn.dataset.w, [lo, hi] = limits(w);
+    S[w] = clamp((w === 'a' ? getA() : getB()) + Number(btn.dataset.d), lo, hi);
+    if (v.paused) seek(S[w]);
+    saveLast(); renderAll();
+  });
+
+  // ---------- 进度条 ----------
+  const tl = $('timeline');
+  function tlSeek(e) {
+    const r = tl.getBoundingClientRect();
+    seek(clamp((e.clientX - r.left) / r.width, 0, 1) * dur());
+  }
+  tl.addEventListener('pointerdown', e => {
+    if (!dur()) return;
+    S.drag = 'tl'; tl.setPointerCapture(e.pointerId); tlSeek(e);
+  });
+  tl.addEventListener('pointermove', e => { if (S.drag === 'tl') tlSeek(e); });
+  const tlEnd = () => { if (S.drag === 'tl') { S.drag = null; saveLast(); } };
+  tl.addEventListener('pointerup', tlEnd);
+  tl.addEventListener('pointercancel', tlEnd);
+
+  function pct(t) { return (dur() ? t / dur() * 100 : 0) + '%'; }
+  function drawTimeline() {
+    const t = v.currentTime || 0;
+    $('tl-played').style.width = pct(t);
+    $('tl-head').style.left = pct(t);
+    $('cur').textContent = fmt(t);
+  }
+
+  // ---------- 速度 ----------
+  function applyRate() {
+    if (Math.abs(v.playbackRate - S.rate) > 0.001) v.playbackRate = S.rate;
+  }
+  function setRate(r) {
+    S.rate = Math.round(clamp(Number(r), 0.2, 1.5) * 100) / 100;
+    v.defaultPlaybackRate = S.rate;
+    v.playbackRate = S.rate;
+    v.preservesPitch = true; v.webkitPreservesPitch = true;
+    $('rate').value = S.rate;
+    $('rateVal').textContent = S.rate.toFixed(2) + '×';
+    document.querySelectorAll('.presets button').forEach(b =>
+      b.classList.toggle('on', Math.abs(Number(b.dataset.r) - S.rate) < 0.001));
+  }
+  $('rate').addEventListener('input', e => setRate(e.target.value));
+  $('rate').addEventListener('change', saveLast);
+  document.querySelectorAll('.presets button').forEach(b => b.onclick = () => { setRate(b.dataset.r); saveLast(); });
+
+  // ---------- 片段 ----------
+  $('btnSave').onclick = () => {
+    if (!S.rec) { toast('先选择视频'); return; }
+    if (S.a == null && S.b == null) { toast('先设好 A 和 B'); return; }
+    const name = prompt('片段名称', '片段 ' + (S.rec.segs.length + 1));
+    if (name === null) return;
+    S.rec.segs.push({ name: name.trim() || ('片段 ' + (S.rec.segs.length + 1)), a: getA(), b: getB() });
+    S.rec.segs.sort((x, y) => x.a - y.a);
+    saveLast(); renderAll(); toast('已保存');
+  };
+  function loadSeg(i) {
+    const s = S.rec.segs[i];
+    S.a = s.a; S.b = s.b;
+    v.currentTime = s.a; v.play();
+    saveLast(); renderAll();
+  }
+  const isActive = s => S.a != null && S.b != null && Math.abs(s.a - S.a) < 0.01 && Math.abs(s.b - S.b) < 0.01;
+
+  function renderSegs() {
+    const list = $('segList'), chips = $('chips');
+    const segs = S.rec ? S.rec.segs : [];
+    if (!segs.length) {
+      list.innerHTML = '<div class="empty-list">设好 A、B 后点“保存当前 AB”，把一支舞拆成几段来练。</div>';
+      chips.innerHTML = '';
+      return;
+    }
+    list.innerHTML = segs.map((s, i) => `
+      <li class="${isActive(s) ? 'active' : ''}">
+        <div class="info" data-i="${i}" data-act="load"><b>${esc(s.name)}</b>
+          <span>${fmt(s.a)} – ${fmt(s.b)}（${(s.b - s.a).toFixed(1)} 秒）</span></div>
+        <button class="small" data-i="${i}" data-act="update" title="用当前 AB 覆盖">更新</button>
+        <button class="small" data-i="${i}" data-act="rename">改名</button>
+        <button class="small" data-i="${i}" data-act="del">删</button>
+      </li>`).join('');
+    chips.innerHTML = segs.map((s, i) =>
+      `<button class="small ${isActive(s) ? 'on' : ''}" data-i="${i}" data-act="load">${esc(s.name)}</button>`).join('');
+  }
+  function segAction(e) {
+    const el = e.target.closest('[data-act]');
+    if (!el || !S.rec) return;
+    const i = Number(el.dataset.i), s = S.rec.segs[i];
+    switch (el.dataset.act) {
+      case 'load': loadSeg(i); break;
+      case 'update':
+        s.a = getA(); s.b = getB();
+        S.rec.segs.sort((x, y) => x.a - y.a);
+        saveLast(); renderAll(); toast('已更新为当前 AB'); break;
+      case 'rename': {
+        const n = prompt('片段名称', s.name);
+        if (n && n.trim()) { s.name = n.trim(); saveLast(); renderSegs(); }
+        break;
+      }
+      case 'del':
+        if (confirm('删除“' + s.name + '”？')) { S.rec.segs.splice(i, 1); saveLast(); renderSegs(); }
+        break;
+    }
+  }
+  $('segList').onclick = segAction;
+  $('chips').onclick = segAction;
+
+  // ---------- 历史 ----------
+  function renderHist() {
+    const list = $('histList');
+    if (!db.length) { list.innerHTML = '<div class="empty-list">还没有记录</div>'; return; }
+    list.innerHTML = db.map((r, i) => `
+      <li class="${r === S.rec ? 'active' : ''}">
+        <div class="info"><b>${esc(r.name)}</b>
+          <span>${fmt(r.duration)} · ${r.segs.length} 个片段 · ${new Date(r.updated || r.id).toLocaleDateString()}</span></div>
+        <button class="small" data-i="${i}">删</button>
+      </li>`).join('');
+  }
+  $('histList').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const r = db[Number(b.dataset.i)];
+    if (!confirm('删除“' + r.name + '”的记录（片段也会删除）？')) return;
+    db.splice(db.indexOf(r), 1);
+    if (r === S.rec) S.rec = null;
+    saveDB(); renderHist();
+  };
+
+  // ---------- 专注模式 ----------
+  $('btnFocus').onclick = () => {
+    const on = document.body.classList.toggle('focus');
+    $('btnFocus').textContent = on ? '退出专注' : '专注';
+    window.scrollTo(0, 0);
+  };
+
+  // ---------- 渲染 ----------
+  function renderPoints() {
+    const d = dur();
+    $('aVal').textContent = S.a == null ? '未设（从头）' : fmt(S.a);
+    $('bVal').textContent = S.b == null ? '未设（到结尾）' : fmt(S.b);
+    $('tl-a').style.display = S.a == null ? 'none' : '';
+    $('tl-b').style.display = S.b == null ? 'none' : '';
+    $('tl-a').style.left = pct(getA());
+    $('tl-b').style.left = pct(getB());
+    const show = d && (S.a != null || S.b != null);
+    $('tl-ab').style.display = show ? '' : 'none';
+    $('tl-ab').style.left = pct(getA());
+    $('tl-ab').style.width = d ? ((getB() - getA()) / d * 100) + '%' : 0;
+  }
+  function renderAll() {
+    renderPoints();
+    $('dur').textContent = fmt(dur() || null);
+    renderSegs();
+    renderHist();
+  }
+  setRate(1);
+  renderAll();
+})();
+</script>
+</body>
+</html>
